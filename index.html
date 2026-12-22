@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>G-VISION</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font:18px system-ui,sans-serif;touch-action:none;user-select:none}
+.half{position:fixed;top:0;bottom:0;overflow:hidden}
+.eye{position:absolute;overflow:hidden;border-radius:28px}
+.mono .eye{border-radius:0}
+video{width:100%;height:100%;object-fit:cover}
+.dot{position:absolute;left:0;top:0;width:14px;height:14px;margin:-7px;border-radius:50%;background:#3aa8ff;box-shadow:0 0 6px 3px #3aa8ff,0 0 20px 8px #3aa8ff99;opacity:0;transition:opacity .2s}
+.dot.other{background:#ff9a2e;box-shadow:0 0 6px 3px #ff9a2e,0 0 20px 8px #ff9a2e99}
+.dot.on{opacity:1}
+.glass{background:#ffffff26;backdrop-filter:blur(24px);border:1px solid #ffffff66;border-radius:28px;box-shadow:0 12px 40px #0006;text-shadow:0 1px 4px #0008}
+button{font:inherit;color:#fff;cursor:pointer}
+#enter,#note,#bar{position:fixed;left:50%;translate:-50% 0;z-index:5;transition:opacity .2s,scale .2s,visibility .2s}
+#enter{top:50%;translate:-50% -50%;padding:22px 36px;font-size:24px}
+body:has(#enter.hide) #tracking-note{display:none}
+#tracking-note{position:fixed;left:50%;top:calc(50% + 58px);translate:-50% 0;z-index:4;width:min(90vw,520px);text-align:center;font-size:12px;line-height:1.45;color:#c9e7ff;opacity:.8;pointer-events:none}
+#note{top:14px;padding:12px 20px;width:max-content;max-width:90vw;text-align:center}
+#bar{bottom:12px;display:flex;gap:6px;padding:8px;width:max-content;max-width:98vw;flex-wrap:wrap;justify-content:center;align-items:center}
+#bar button{min-width:48px;min-height:48px;padding:0 14px;border:0;border-radius:18px;background:#ffffff26}
+#fps{font-size:12px;padding:0 6px;max-width:92vw;text-align:center;color:#c9e7ff}
+.orb{position:absolute;left:0;top:0;width:16%;aspect-ratio:1;margin:-8% 0 0 -8%;font-size:12px;display:grid;place-items:center;border-radius:50%;transition:scale .2s,opacity .2s,background .2s}
+.orb.hidden{opacity:0;scale:.9}
+.orb.chosen{background:#4db8ff99}
+.orb.hover{scale:1.1;background:#ffffff59}
+.orb.pinch{scale:.94;background:#ffffff73}
+.orb.chosen.hover,.orb.chosen.pinch{background:#70c8ffbb}
+.menu{position:absolute;inset:0;pointer-events:none;opacity:0;scale:.92;visibility:hidden;transition:opacity .2s,scale .2s,visibility .2s}
+.menu.open{opacity:1;scale:1;visibility:visible}
+.item{position:absolute;display:grid;place-items:center;text-align:center;border-radius:50%;transition:scale .2s,background .2s}
+.item.hover{scale:1.15;background:#ffffff66}
+.item.pinch{scale:.92;background:#ffffff8c}
+.ring{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;background:conic-gradient(#fff var(--p),#ffffff33 0);mask:radial-gradient(transparent 62%,#000 64%);transition:opacity .2s}
+.dot{z-index:2}
+.menu{z-index:1}
+.item{color:#1c2333;text-shadow:none}
+.item.hover,.item.pinch{filter:brightness(1.1) saturate(1.3)}
+.win{position:absolute;translate:-50% -50%;padding:.6em;display:grid;gap:.5em}
+.head{display:flex;gap:.5em}.head span{flex:1;padding:.3em .6em;border-radius:1em;background:#ffffff33}.head b{padding:.3em .8em;border-radius:1em;background:#ffc9d2;color:#1c2333}
+.win canvas{width:100%;background:#ffffff40;border-radius:1em}
+.tools{display:grid;grid-template-columns:repeat(8,1fr);gap:.35em}
+.tools i,.head i,.win>i{height:2.2em;display:grid;place-items:center;border-radius:.8em;background:#ffffff33;font-style:normal}
+.head i{width:2.6em;background:#ff5f57}
+.screen{aspect-ratio:16/9;background:#0008;border-radius:1em;overflow:hidden;pointer-events:none}.screen iframe{border:0}
+.win p:empty{display:none}
+.win [data-k]{transition:scale .2s,filter .2s}.win [data-k].hover{scale:1.1;filter:brightness(1.3)}
+.win .on{outline:2px solid #fff;outline-offset:1px}
+.win>i{position:absolute;right:-.6em;bottom:-1.6em;width:2.4em}
+.hide{opacity:0;visibility:hidden;scale:.95}
+</style>
+</head>
+<body>
+<div id="views"></div>
+<button id="enter" class="glass">Tap to enter G-VISION</button>
+<div id="tracking-note">STAGE 6 · ROTATION-LOCKED WINDOWS<br>Head turning is tracked. Walking / room-position tracking is not yet implemented.</div>
+<div id="note" class="glass hide" role="status"></div>
+<div id="bar" class="glass hide">
+  <button data-a="mode">One / two eyes</button>
+  <button data-a="size-">Smaller</button><button data-a="size+">Bigger</button>
+  <button data-a="gap-">Closer</button><button data-a="gap+">Apart</button>
+  <button id="link">YouTube link</button><span id="fps">ROTATION LOCK · NO POSITION TRACKING</span>
+</div>
+<script type="module" src="app.js" onerror="document.getElementById('enter').textContent='App files missing. Upload all files again.'"></script>
+</body>
+</html>
