@@ -1,4 +1,13 @@
-# G-VISION Stage 6: world-locked spatial mode
+# G-VISION Stage 7
+
+## New in Stage 7
+- Hand detection runs in a background worker, so it no longer stalls the picture.
+- AR view is drawn at full screen resolution. The AR camera's own resolution is set by ARCore and Chrome.
+- Smaller hand menu (sized from your palm) and compact button bar.
+- White grab bar under each window.
+- Clock with stopwatch, Calculator and Notes (spatial mode only).
+
+# Stage 6: world-locked spatial mode
 
 ## Install
 1. Upload **all** files to the same HTTPS site you used for Stage 5.

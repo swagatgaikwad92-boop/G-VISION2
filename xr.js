@@ -7,6 +7,7 @@ import { drawPanel, drawWheel, drawOrb } from './panels.js';
 import { state, setVideo, youtubeApi } from './paint.js';
 import { loadTracker, makeHandReader, TIPS } from './hands.js';
 import { click } from './gestures.js';
+import * as apps from './apps.js';
 
 export const supported = async () => {
   try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; }
@@ -97,7 +98,8 @@ function textureFor(o) {
   const w = run.world, hot = w.hover?.kind === o.kind ? w.hover.k : null;
   if (o.kind === 'wheel') return surface('wheel', `${o.page}${o.hover}`, c => drawWheel(c, o.page, o.hover));
   if (o.kind === 'orb') return surface('orb', `${!!hot}${o.chosen}`, c => drawOrb(c, !!hot, o.chosen));
-  return surface(o.kind, `${state.version}|${state.message}|${hot}`, c => drawPanel(c, o.kind, hot));
+  const changes = o.kind === 'paint' || o.kind === 'youtube' ? `${state.version}|${state.message}` : apps.signature(o.kind);
+  return surface(o.kind, `${changes}|${hot}`, c => drawPanel(c, o.kind, hot));
 }
 
 const drawList = cam => {
@@ -227,8 +229,8 @@ function syncAnchors(frame) {
 // ---------- hand tracking from the AR camera image ----------
 function capture(camTexture, camera, cam, now) {
   const { gl, quad, grab } = run;
-  if (!run.landmarker || grab.fence || grab.busy || now - grab.last < 66) return;
-  const w = 480, h = Math.round(w * camera.height / camera.width);
+  if (!run.tracker || grab.fence || grab.busy || now - grab.last < 66) return;
+  const w = 384, h = Math.round(w * camera.height / camera.width);
   if (grab.w !== w || grab.h !== h) {
     Object.assign(grab, { w, h, pixels: new Uint8ClampedArray(w * h * 4) });
     gl.bindTexture(gl.TEXTURE_2D, grab.texture ||= gl.createTexture());
@@ -262,14 +264,16 @@ function collect() {
   setTimeout(() => detect(mine, image, cam), 0); // after this frame has been submitted
 }
 
-function detect(mine, image, cam) {
+async function detect(mine, image, cam) {
   if (run !== mine) return;
-  run.grab.busy = false;
-  if (run.tracking !== 'ok') return;
   const now = performance.now();
   let hand;
-  try { hand = run.landmarker.detectForVideo(image, now).landmarks?.[0]; }
-  catch (err) { console.error(err); say(`Hand tracking error: ${String(err.message).slice(0, 120)}`); return; }
+  try {
+    if (run.tracking !== 'ok') return;
+    hand = await run.tracker.detect(image, now);
+  } catch (err) { console.error(err); say(`Hand tracking error: ${String(err.message).slice(0, 120)}`); return; }
+  finally { mine.grab.busy = false; }
+  if (run !== mine || run.tracking !== 'ok') return;
   if (!hand) {
     if (now - run.lastSeen > 200) { run.reader.reset(); run.world.handLost(); run.tips = null; }
     return;
@@ -350,8 +354,9 @@ function button(name) {
   showBar();
   const { world, cam } = run;
   if (name === 'exit') return run.session.end();
-  if (!cam && ['paint', 'youtube', 'bring'].includes(name)) return say('Waiting for tracking. Move the phone slowly, then try again.', 3000);
-  if (name === 'paint' || name === 'youtube') return world.open(name, cam);
+  if (!cam && ['paint', 'youtube', 'clock', 'calc', 'notes', 'bring'].includes(name)) return say('Waiting for tracking. Move the phone slowly, then try again.', 3000);
+  if (['paint', 'youtube', 'clock', 'calc', 'notes'].includes(name)) return world.open(name, cam);
+  if (name === 'more') return $('xrbar').classList.toggle('all');
   if (name === 'bring') return world.bring(cam);
   if (name === 'paste') {
     return navigator.clipboard.readText().then(t => { if (setVideo(t) && !world.items.get('youtube')?.open) world.open('youtube', run?.cam); say(state.message, 3000); })
@@ -378,9 +383,10 @@ export async function start({ link, onExit }) {
       optionalFeatures: ['anchors', 'camera-access'],
       domOverlay: { root }
     });
-    const gl = document.createElement('canvas').getContext('webgl2', { xrCompatible: true, alpha: true, antialias: true });
+    const gl = document.createElement('canvas').getContext('webgl2', { xrCompatible: true, alpha: true, antialias: false });
     await gl.makeXRCompatible?.();
-    const layer = new XRWebGLLayer(session, gl);
+    // draw at the screen's full resolution; the default is often lower and looks soft
+    const layer = new XRWebGLLayer(session, gl, { framebufferScaleFactor: XRWebGLLayer.getNativeFramebufferScaleFactor?.(session) || 1 });
     session.updateRenderState({ baseLayer: layer });
     const refSpace = await session.requestReferenceSpace('local');
 
@@ -421,7 +427,7 @@ export async function start({ link, onExit }) {
   showBar();
   say('Look where you want a screen, then tap Paint or YouTube. Or bunch your five fingertips.', 9000);
   const mine = run;
-  loadTracker().then(t => { if (run === mine) run.landmarker = t; })
+  loadTracker().then(t => { if (run === mine) run.tracker = t; })
     .catch(() => say('Hand tracking could not load. Check your internet. The buttons still work.', 8000));
   session.requestAnimationFrame(onFrame);
 }

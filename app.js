@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 // ---------- Views ----------
 let prefs = { mono: false, size: 0.92, gap: 0 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('gv-view'))); } catch {}
-let eyes = [], stream = null, landmarker = null;
+let eyes = [], stream = null, tracker = null, detecting = false;
 
 function buildViews() {
   const root = $('views');
@@ -113,7 +113,7 @@ trackerPromise.catch(() => {});
 async function startCamera() {
   stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
   });
   buildViews();
 }
@@ -168,7 +168,7 @@ $('enter').onclick = async () => {
   note('Loading hand tracking…');
   if ($('yt').value) paint.setLink($('yt').value);
   try {
-    landmarker = await loadTracker();
+    tracker = await loadTracker();
     note(gestures.needsIntro() ? 'Pinch to begin.' : '');
     setTimeout(() => gestures.sensing() || note('Motion sensor is off, so objects cannot stay in place. Allow Motion sensors in Chrome site settings.', 8000), 3000);
     if (!looping) { looping = true; requestAnimationFrame(track); }
@@ -193,14 +193,19 @@ function track(now) {
   requestAnimationFrame(track);
   const video = eyes[0]?.video;
   if (video) { gestures.step(eyes, now, video); paint.step(eyes, video); }
-  if (!video || video.readyState < 2 || video.currentTime === lastFrame) return;
+  if (detecting || !video || video.readyState < 2 || video.currentTime === lastFrame) return;
   lastFrame = video.currentTime;
-  let hand;
+  detecting = true;
   const started = performance.now();
-  try { hand = landmarker.detectForVideo(video, now).landmarks?.[0]; }
-  catch (err) { console.error(err); note(`Tracking error (${delegate}): ${String(err.message).slice(0, 140)}`); return; }
+  tracker.detect(video, now)
+    .then(hand => video === eyes[0]?.video && onHand(hand, now, video, performance.now() - started))
+    .catch(err => { console.error(err); note(`Tracking error (${delegate}): ${String(err.message).slice(0, 140)}`); })
+    .finally(() => detecting = false);
+}
+
+function onHand(hand, now, video, took) {
   frames++;
-  busy += performance.now() - started;
+  busy += took;
   if (now - since > 1000) {
     $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ` fps · ${Math.round(busy / frames)} ms · ${delegate} · ${hand ? 'hand seen' : 'no hand'} · sensor ${gestures.sensing() ? 'on' : 'OFF'}`;
     frames = busy = 0; since = now;

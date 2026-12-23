@@ -36,7 +36,7 @@ function build(e, name) {
   el.innerHTML = `<div class="head"><span data-k="bar">☰ ${name}</span>${button('close', '✕')}</div>` + (name === 'Paint'
     ? '<canvas width="640" height="360" data-k="art"></canvas><div class="tools">' + COLOURS.map(c => button(c, '', 'background:' + c)).join('') +
       button('3', 'Thin') + button('8', 'Mid') + button('22', 'Thick') + button('Erase') + ['Undo', 'Redo', 'Clear', 'Save'].map(k => button(k, k, 'grid-column:span 2')).join('') + '</div>'
-    : '<div class="screen"></div><p></p><div class="tools">' + button('play', 'Play / Pause', 'grid-column:span 8') + '</div>') + button('grip', '◢');
+    : '<div class="screen"></div><p></p><div class="tools">' + button('play', 'Play / Pause', 'grid-column:span 8') + '</div>') + button('grip', '◢') + '<div class="handle" data-k="bar"></div>';
   e.box.append(el);
   if (name === 'YouTube' && state.video) makePlayer(el, e.side === 0);
   return el;

@@ -36,7 +36,9 @@ button{font:inherit;color:#fff;cursor:pointer}
 #xr .dot{z-index:3}
 #xrbar{position:absolute;left:50%;translate:-50% 0;bottom:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:5px;padding:6px;width:max-content;max-width:98vw;z-index:4}
 #xrbar.hide{display:none}
-#xrbar button{min-height:44px;padding:0 12px;border:0;border-radius:16px;background:#ffffff26}
+#xrbar button{min-height:36px;padding:0 9px;border:0;border-radius:12px;background:#ffffff26;font-size:13px}
+#xrbar:not(.all) .extra{display:none}
+#xr .glass{backdrop-filter:none;background:#1e2434cc}
 .say{position:absolute;left:50%;translate:-50% 0;top:10px;width:max-content;max-width:90vw;padding:10px 18px;text-align:center;z-index:4}
 .say.hide{display:none}
 #lost{position:absolute;left:50%;top:50%;translate:-50% -50%;width:min(90vw,28em);padding:16px 22px;border-radius:20px;background:#b3261eee;text-align:center;z-index:5}
@@ -72,6 +74,7 @@ button{font:inherit;color:#fff;cursor:pointer}
 .win [data-k]{transition:scale .2s,filter .2s}.win [data-k].hover{scale:1.1;filter:brightness(1.3)}
 .win .on{outline:2px solid #fff;outline-offset:1px}
 .win>i{position:absolute;right:-.6em;bottom:-1.6em;width:2.4em}
+.handle{justify-self:center;width:40%;height:.45em;border-radius:1em;background:#fff}
 .hide{opacity:0;visibility:hidden;scale:.95}
 </style>
 </head>
@@ -82,11 +85,13 @@ button{font:inherit;color:#fff;cursor:pointer}
   <div id="say" class="say glass hide" role="status"></div>
   <div id="lost" class="hide" role="alert"></div>
   <div id="xrbar" class="glass">
-    <button data-x="paint">Paint</button><button data-x="youtube">YouTube</button><button data-x="paste">Paste link</button>
-    <button data-x="bring">Bring here</button><button data-x="mode">One / two eyes</button>
-    <button data-x="size-">Smaller</button><button data-x="size+">Bigger</button>
-    <button data-x="gap-">Closer</button><button data-x="gap+">Apart</button>
-    <button data-x="depth">3D depth</button><button data-x="exit">Exit</button>
+    <button data-x="youtube">YouTube</button><button data-x="paint">Paint</button><button data-x="clock">Clock</button>
+    <button data-x="calc">Calc</button><button data-x="notes">Notes</button><button data-x="bring">Bring here</button><button data-x="more">More</button>
+    <button class="extra" data-x="paste">Paste link</button><button class="extra" data-x="mode">One / two eyes</button>
+    <button class="extra" data-x="size-">Smaller</button><button class="extra" data-x="size+">Bigger</button>
+    <button class="extra" data-x="gap-">Closer</button><button class="extra" data-x="gap+">Apart</button>
+    <button class="extra" data-x="depth">3D depth</button>
+    <button data-x="exit">Exit</button>
   </div>
 </div>
 <div id="home">

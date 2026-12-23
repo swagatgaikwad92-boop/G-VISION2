@@ -2,7 +2,8 @@
 // Rule: an object's world transform changes only through a deliberate action
 // (place, bring here, drag, resize, throw). Camera movement alone never writes to it.
 import * as S from './spatial.js';
-import { PANELS, regionAt, wheelSpots, MENUS } from './layout.js';
+import { PANELS, regionAt, wheelSpots, MENUS, APP_KINDS } from './layout.js';
+import * as apps from './apps.js';
 import { press, remember, stroke, state } from './paint.js';
 
 const PINCH_START = 0.25, PINCH_END = 0.42, DRAG_START = 0.025;
@@ -11,14 +12,14 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export function createWorld({ click = () => {}, act = () => {}, onBegin = () => {} } = {}) {
   const items = new Map();
   // hand-attached: follows the hand while tracked, otherwise stays where it was in the room
-  const wheel = { kind: 'wheel', attach: 'hand', open: false, pos: [0, 0, 0], q: [0, 0, 0, 1], w: 0.34, h: 0.34, page: 'main', uv: { x: 0.5, y: 0.5 }, hover: null };
+  const wheel = { kind: 'wheel', attach: 'hand', open: false, pos: [0, 0, 0], q: [0, 0, 0, 1], w: 0.2, h: 0.2, page: 'main', uv: { x: 0.5, y: 0.5 }, hover: null };
   let pinched = false, armed = false, release = 0, action = null, hover = null;
   let tracked = false, bunchSince = 0, lastBunch = 0, latched = false, progress = 0, pressed = null, pressedAt = 0;
 
   const setSize = (o, metres) => { o.w = metres; o.h = metres * PANELS[o.kind].h / PANELS[o.kind].w; };
 
   // put an object on an arc in front of the user
-  function place(o, cam, angle = 0, distance = 1.4) {
+  function place(o, cam, angle = 0, distance = 1.2) {
     const f = S.heading(cam), c = Math.cos(angle), s = Math.sin(angle), eye = S.position(cam);
     o.pos = S.add(eye, [(f[0] * c - f[2] * s) * distance, 0, (f[0] * s + f[2] * c) * distance]);
     o.q = S.facing(o.pos, eye);
@@ -35,7 +36,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     const eye = S.position(cam), f = S.heading(cam);
     const taken = a => [...items.values()].some(p => p !== o && p.open && p.kind !== 'orb' &&
       S.dot(S.norm(S.sub([p.pos[0], eye[1], p.pos[2]], eye)), [f[0] * Math.cos(a) - f[2] * Math.sin(a), 0, f[0] * Math.sin(a) + f[2] * Math.cos(a)]) > Math.cos(0.35));
-    place(o, cam, [0, 0.75, -0.75].find(a => !taken(a)) ?? 0);
+    place(o, cam, [0, 0.7, -0.7, 1.4, -1.4, 2.1].find(a => !taken(a)) ?? 0);
     return o;
   }
 
@@ -43,7 +44,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     if (!cam) return;
     const live = [...items.values()].filter(o => o.open);
     const panels = live.filter(o => o.kind !== 'orb');
-    panels.forEach((o, i) => place(o, cam, (i - (panels.length - 1) / 2) * 0.75));
+    panels.forEach((o, i) => place(o, cam, (i - (panels.length - 1) / 2) * 0.7));
     live.filter(o => o.kind === 'orb').forEach(o => { place(o, cam, 0, 0.9); o.pos[1] -= 0.25; o.vel = null; });
     action = null;
   }
@@ -89,7 +90,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     else if (k === 'art') {
       const last = artPoint(o, cam, s.mid);
       if (last) { remember(); action = { type: 'draw', o, last }; }
-    } else if (k && k !== 'video') { click(990); press(k); }
+    } else if (k && k !== 'video') { click(990); o.kind === 'paint' || o.kind === 'youtube' ? press(k) : apps.press(o.kind, k); }
   }
 
   function move(s, cam) {
@@ -138,7 +139,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     else if (name === 'Back') wheel.page = 'main';
     else {
       if (wheel.page === 'main') wheel.open = false;
-      if (name === 'Paint' || name === 'YouTube') open(name.toLowerCase(), cam);
+      if (APP_KINDS[name]) open(APP_KINDS[name], cam);
       else if (name === 'Recenter') bring(cam);
       else act(name);
     }
@@ -147,6 +148,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
   function attachWheel(cam) {
     wheel.pos = S.add(S.position(cam), S.scale(S.ray(cam, wheel.uv), 0.55));
     wheel.q = S.quatFromMatrix(cam.matrix);
+    wheel.w = wheel.h = 0.55 * 2 / cam.proj[5] * wheel.size; // a fraction of the view height
   }
 
   // one hand sample. `cam` is the camera pose of the frame the hand was seen in.
@@ -162,7 +164,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
         if (progress === 1) {
           latched = true; progress = bunchSince = 0; click(700);
           wheel.open = !wheel.open;
-          if (wheel.open) { wheel.page = 'main'; wheel.uv = { x: clamp(s.palmAt.x, 0.3, 0.7), y: 0.5 }; attachWheel(cam); }
+          if (wheel.open) { wheel.size = clamp(s.palm * 1.8, 0.3, 0.4); wheel.page = 'main'; wheel.uv = { x: clamp(s.palmAt.x, 0.3, 0.7), y: 0.5 }; attachWheel(cam); }
         }
       }
       return;
