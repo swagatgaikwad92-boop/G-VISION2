@@ -3,7 +3,7 @@ export const COLOURS = ['#000000', '#ffffff', '#ff3b30', '#ff9500', '#ffcc00', '
 export const art = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
 const ink = art.getContext('2d');
 let past = [], future = [];
-export const state = { colour: '#007aff', width: 8, erasing: false, video: '', playing: false, message: 'Paste a YouTube link to start.', version: 0 };
+export const state = { colour: '#007aff', width: 8, erasing: false, video: '', playing: false, muted: false, seek: 0, message: 'Paste a YouTube link to start.', version: 0 };
 const changed = () => state.version++;
 const snap = () => ink.getImageData(0, 0, 640, 360);
 export const remember = () => { past.push(snap()); if (past.length > 15) past.shift(); future = []; };

@@ -70,8 +70,9 @@ export function loadTracker() {
 // Turns 21 raw landmarks into the few values the interaction code needs.
 export function makeHandReader() {
   const filters = TIPS.map(() => [new OneEuro(), new OneEuro()]);
+  const joints = Array.from({ length: 21 }, () => [new OneEuro(), new OneEuro()]);
   return {
-    reset: () => filters.flat().forEach(f => f.reset()),
+    reset: () => [...filters, ...joints].flat().forEach(f => f.reset()),
     read(hand, w, h, now) {
       const tips = TIPS.map((id, i) => ({ x: filters[i][0].filter(hand[id].x, now), y: filters[i][1].filter(hand[id].y, now) }));
       const gap = (a, b) => Math.hypot((hand[a].x - hand[b].x) * w, (hand[a].y - hand[b].y) * h);
@@ -81,6 +82,7 @@ export function makeHandReader() {
       const fromC = i => Math.hypot((hand[i].x - c.x) * w, (hand[i].y - c.y) * h) / unit;
       return {
         tips,
+        bones: joints.map(([fx, fy], i) => ({ x: fx.filter(hand[i].x, now), y: fy.filter(hand[i].y, now) })),
         pointer: tips[1],
         mid: { x: (tips[0].x + tips[1].x) / 2, y: (tips[0].y + tips[1].y) / 2 },
         palmAt: { x: hand[9].x, y: hand[9].y },

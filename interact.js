@@ -5,8 +5,11 @@ import * as S from './spatial.js';
 import { PANELS, regionAt, wheelSpots, MENUS, APP_KINDS } from './layout.js';
 import * as apps from './apps.js';
 import { press, remember, stroke, state } from './paint.js';
+import { APPS } from './webapps.js';
 
 const PINCH_START = 0.25, PINCH_END = 0.42, DRAG_START = 0.025;
+export const DWELL_MS = 1200;
+const NO_DWELL = ['bar', 'grip', 'art', 'video', 'map', 'orb', 'Exit'];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export function createWorld({ click = () => {}, act = () => {}, onBegin = () => {} } = {}) {
@@ -16,6 +19,18 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
   let pinched = false, armed = false, release = 0, action = null, hover = null;
   let tracked = false, bunchSince = 0, lastBunch = 0, latched = false, progress = 0, pressed = null, pressedAt = 0;
 
+  // point and hold still to click
+  const dwell = { id: null, since: 0, progress: 0, block: null };
+  function hold(id, at, now) {
+    if (dwell.block && Math.hypot(at.x - dwell.block.x, at.y - dwell.block.y) > 0.035) dwell.block = null;
+    if (id !== dwell.id) Object.assign(dwell, { id, since: now });
+    dwell.progress = id && !dwell.block ? Math.min(1, (now - dwell.since) / DWELL_MS) : 0;
+    if (!id || dwell.block) dwell.since = now;
+    if (dwell.progress < 1) return false;
+    dwell.block = { ...at }; dwell.progress = 0; // move away before the next click
+    return true;
+  }
+  const unhold = () => Object.assign(dwell, { id: null, progress: 0 });
   const setSize = (o, metres) => { o.w = metres; o.h = metres * PANELS[o.kind].h / PANELS[o.kind].w; };
 
   // put an object on an arc in front of the user
@@ -28,10 +43,11 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
 
   function open(kind, cam) {
     let o = items.get(kind);
-    if (o?.open) { o.open = false; o.dirty = true; if (action?.o === o) action = null; return o; }
+    if (o?.open) { o.open = false; o.dirty = true; if (action?.o === o) action = null; APPS[kind]?.closed(); return o; }
     if (!cam) return null;
     if (!o) { o = { kind, attach: 'world' }; setSize(o, PANELS[kind].metres); items.set(kind, o); }
     o.open = true;
+    APPS[kind]?.opened?.();
     // first free spot: straight ahead, then either side
     const eye = S.position(cam), f = S.heading(cam);
     const taken = a => [...items.values()].some(p => p !== o && p.open && p.kind !== 'orb' &&
@@ -77,9 +93,22 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     return h && { x: (h.u * PANELS.paint.w - a.x) / a.w * 640, y: (h.v * PANELS.paint.h - a.y) / a.h * 360 };
   };
 
+  const panelPoint = (o, cam, p) => {
+    const h = S.hitPlane(o, S.position(cam), S.ray(cam, p));
+    return h && { x: h.u * PANELS[o.kind].w, y: h.v * PANELS[o.kind].h };
+  };
+  function tap(o, k) {
+    click(990);
+    if (k === 'close') open(o.kind);
+    else if (k === 'smaller' || k === 'bigger') { setSize(o, clamp(o.w * (k === 'bigger' ? 1.18 : 1 / 1.18), 0.3, 2)); o.dirty = true; }
+    else if (APPS[o.kind]) APPS[o.kind].press(k);
+    else if (o.kind === 'paint') press(k);
+    else apps.press(o.kind, k);
+  }
+
   function begin(hit, s, cam) {
     const { o, k } = hit, eye = S.position(cam);
-    if (k === 'close') { click(990); open(o.kind); return; }
+    if (k === 'map') { const last = panelPoint(o, cam, s.mid); if (last) action = { type: 'pan', o, last }; return; }
     if (k === 'bar' || k === 'orb') {
       // remember distance and where on the object it was grabbed, so it does not jump
       const at = S.add(eye, S.scale(S.ray(cam, s.mid), hit.t));
@@ -90,7 +119,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     else if (k === 'art') {
       const last = artPoint(o, cam, s.mid);
       if (last) { remember(); action = { type: 'draw', o, last }; }
-    } else if (k && k !== 'video') { click(990); o.kind === 'paint' || o.kind === 'youtube' ? press(k) : apps.press(o.kind, k); }
+    } else if (k && k !== 'video') tap(o, k);
   }
 
   function move(s, cam) {
@@ -98,6 +127,11 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     if (type === 'draw') {
       const p = artPoint(o, cam, s.mid);
       if (p) { stroke(action.last, p); action.last = p; }
+      return;
+    }
+    if (type === 'pan') {
+      const p = panelPoint(o, cam, s.mid);
+      if (p) { APPS[o.kind].pan(p.x - action.last.x, p.y - action.last.y); action.last = p; }
       return;
     }
     const dx = s.mid.x - action.from.x, dy = s.mid.y - action.from.y;
@@ -136,9 +170,10 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
 
   function choose(name, cam) {
     if (name === 'Settings') wheel.page = 'settings';
+    else if (name === 'More') wheel.page = 'more';
     else if (name === 'Back') wheel.page = 'main';
     else {
-      if (wheel.page === 'main') wheel.open = false;
+      if (wheel.page !== 'settings') wheel.open = false;
       if (APP_KINDS[name]) open(APP_KINDS[name], cam);
       else if (name === 'Recenter') bring(cam);
       else act(name);
@@ -157,6 +192,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     if (s.bunched) lastBunch = s.now;
     else if (s.now - lastBunch > 250) { bunchSince = progress = 0; latched = false; }
     if (s.bunched) {
+      unhold();
       pinched = armed = false; pressed = null; end(s.now); hover = null;
       if (!latched) {
         bunchSince ||= s.now;
@@ -186,7 +222,10 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
         attachWheel(cam);
         const h = S.hitPlane(wheel, S.position(cam), S.ray(cam, s.pointer));
         wheel.hover = h ? wheelSpots(wheel.page).findIndex(w => Math.hypot(h.u - w.u, h.v - w.v) < w.r) : -1;
-      }
+        const name = MENUS[wheel.page][wheel.hover];
+        if (hold(name && !NO_DWELL.includes(name) ? `${wheel.page}:${name}` : null, s.pointer, s.now)) { click(990); choose(name, cam); }
+      } else unhold();
+      if (started) dwell.block = { ...s.pointer };
       if (started) { pressed = wheel.hover; pressedAt = s.now; }
       if (ended && s.now - pressedAt < 800) {
         click(990);
@@ -202,12 +241,17 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
     if (started && !hit && !items.has('orb')) { makeOrb(cam); click(880); onBegin(); return; }
     if (!pinched) hover = hit ? { kind: hit.o.kind, k: hit.k } : null;
     if (started && hit) begin(hit, s, cam);
+    if (!pinched && !ended) {
+      const id = hit?.k && !NO_DWELL.includes(hit.k) ? `${hit.o.kind}:${hit.k}` : null;
+      if (hold(id, s.pointer, s.now)) tap(hit.o, hit.k);
+    } else { unhold(); if (started) dwell.block = { ...s.pointer }; }
     if (action && pinched && release === 0) move(s, cam);
     if (ended) end(s.now);
   }
 
   function handLost() {
     tracked = false; // the wheel now stays at its last world position
+    unhold();
     pinched = armed = false; pressed = hover = action = null; bunchSince = progress = 0;
     wheel.hover = -1;
   }
@@ -226,7 +270,7 @@ export function createWorld({ click = () => {}, act = () => {}, onBegin = () => 
 
   return {
     items, wheel, open, bring, hand, handLost, tick, place,
-    get hover() { return hover; }, get action() { return action; }, get progress() { return progress; },
+    get hover() { return hover; }, get dwell() { return dwell.progress; }, get action() { return action; }, get progress() { return progress; },
     get pinching() { return pinched; }, state
   };
 }

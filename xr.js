@@ -8,6 +8,7 @@ import { state, setVideo, youtubeApi } from './paint.js';
 import { loadTracker, makeHandReader, TIPS } from './hands.js';
 import { click } from './gestures.js';
 import * as apps from './apps.js';
+import { APPS, VIDEO, youtube, radio } from './webapps.js';
 
 export const supported = async () => {
   try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; }
@@ -17,7 +18,7 @@ const IPD = 0.063;
 const $ = id => document.getElementById(id);
 let run = null; // everything belonging to the current session
 
-const prefs = { mono: false, size: 0.92, gap: 0, depth: true };
+const prefs = { mono: false, size: 0.92, gap: 0, depth: true, bones: true };
 const loadPrefs = () => { try { Object.assign(prefs, JSON.parse(localStorage.getItem('gv-view'))); } catch {} };
 const savePrefs = () => { try { localStorage.setItem('gv-view', JSON.stringify(prefs)); } catch {} };
 
@@ -98,7 +99,8 @@ function textureFor(o) {
   const w = run.world, hot = w.hover?.kind === o.kind ? w.hover.k : null;
   if (o.kind === 'wheel') return surface('wheel', `${o.page}${o.hover}`, c => drawWheel(c, o.page, o.hover));
   if (o.kind === 'orb') return surface('orb', `${!!hot}${o.chosen}`, c => drawOrb(c, !!hot, o.chosen));
-  const changes = o.kind === 'paint' || o.kind === 'youtube' ? `${state.version}|${state.message}` : apps.signature(o.kind);
+  const app = APPS[o.kind];
+  const changes = app ? `${app.version}|${state.version}|${state.message}` : o.kind === 'paint' ? state.version : apps.signature(o.kind);
   return surface(o.kind, `${changes}|${hot}`, c => drawPanel(c, o.kind, hot));
 }
 
@@ -131,8 +133,7 @@ function drawEye(cam, camTexture, side, eyeCount, objects) {
 }
 
 // ---------- YouTube: a real iframe, projected onto the screen's four world corners ----------
-const videoRect = PANELS.youtube.regions.find(a => a.k === 'video');
-function videoCorners(o, a = videoRect) {
+function videoCorners(o, a = VIDEO) {
   const p = PANELS.youtube;
   return [[a.x, a.y], [a.x + a.w, a.y], [a.x + a.w, a.y + a.h], [a.x, a.y + a.h]]
     .map(([x, y]) => S.onObject(o, (x / p.w - 0.5) * o.w, (0.5 - y / p.h) * o.h));
@@ -164,7 +165,7 @@ function syncVideos(cam, objects) {
   run.eyes.forEach((eye, side) => {
     if (!open || (eye.videoId && eye.videoId !== state.video)) { eye.holder.innerHTML = ''; eye.player = null; eye.videoId = null; eye.ready = false; }
     if (open && !eye.videoId && side < run.eyeCount) makePlayer(eye, side);
-    let visible = !!(o && open && side < run.eyeCount && eye.ready && !covered(cam, o, objects));
+    let visible = !!(o && open && youtube.watching && !youtube.typing && side < run.eyeCount && eye.ready && !covered(cam, o, objects));
     if (visible) {
       const W = innerWidth / run.eyeCount, map = S.eyeMap(innerWidth, { ...prefs, mono: run.eyeCount === 1 }, side);
       const shift = run.eyeCount === 2 && prefs.depth ? (side ? 1 : -1) * IPD / 2 : 0;
@@ -175,6 +176,8 @@ function syncVideos(cam, objects) {
     if (eye.ready) {
       if (eye.playing !== state.playing) { eye.playing = state.playing; state.playing ? eye.player.playVideo() : eye.player.pauseVideo(); }
       const first = run.eyes[0];
+      if (!side && eye.muted !== state.muted) { eye.muted = state.muted; state.muted ? eye.player.mute() : eye.player.unMute(); }
+      if (eye.seek !== state.seek) { eye.player.seekTo(Math.max(0, eye.player.getCurrentTime() + state.seek - eye.seek), true); eye.seek = state.seek; }
       if (side && first.ready && Math.abs(eye.player.getCurrentTime() - first.player.getCurrentTime()) > 0.6) eye.player.seekTo(first.player.getCurrentTime(), true);
     }
   });
@@ -190,7 +193,7 @@ async function makePlayer(eye, side) {
   eye.player = new YT.Player(eye.holder.appendChild(document.createElement('div')), {
     videoId: id, width: 640, height: 360, playerVars: { controls: 0, playsinline: 1, autoplay: 1, rel: 0 },
     events: {
-      onReady: e => { if (side) e.target.mute(); eye.ready = true; eye.playing = null; state.message = ''; state.version++; },
+      onReady: e => { if (side) e.target.mute(); eye.ready = true; eye.playing = null; eye.muted = false; eye.seek = state.seek; state.message = ''; state.version++; },
       onError: e => { state.message = `YouTube could not play this video (error ${e.data}).`; state.version++; }
     }
   });
@@ -281,17 +284,31 @@ async function detect(mine, image, cam) {
   run.lastSeen = now;
   const sample = run.reader.read(hand, image.width, image.height, now);
   run.tips = sample.tips;
+  run.bones = sample.bones;
   run.world.hand(sample, cam);
 }
 
+const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 function drawDots() {
   run.eyes.forEach((eye, side) => {
     const map = S.eyeMap(innerWidth, { ...prefs, mono: run.eyeCount === 1 }, side), W = innerWidth / run.eyeCount;
+    const at = p => [((2 * p.x - 1) * map.kx + map.ox + 1) / 2 * W, (1 - (1 - 2 * p.y) * map.ky) / 2 * innerHeight];
+    const seen = side < run.eyeCount && run.tracking === 'ok' && run.tips;
     eye.dots.forEach((d, i) => {
-      const p = side < run.eyeCount && run.tracking === 'ok' && run.tips?.[i];
+      const p = seen && run.tips[i];
       d.classList.toggle('on', !!p);
-      if (p) d.style.transform = `translate(${((2 * p.x - 1) * map.kx + map.ox + 1) / 2 * W}px, ${(1 - (1 - 2 * p.y) * map.ky) / 2 * innerHeight}px)`;
+      if (p) d.style.transform = `translate(${at(p)[0]}px, ${at(p)[1]}px)`;
     });
+    const joints = seen && prefs.bones && run.bones;
+    eye.bones.setAttribute('d', joints ? BONES.map(line => 'M' + line.map(i => at(joints[i]).map(Math.round).join(' ')).join('L')).join('') +
+      joints.map(j => `M${at(j).map(Math.round).join(' ')}h.1`).join('') : '');
+    // the hold-to-click ring sits round the index fingertip
+    const held = seen ? run.world.dwell : 0;
+    eye.ring.style.opacity = held > 0.15 ? 1 : 0;
+    if (held > 0.15) {
+      eye.ring.style.setProperty('--p', held * 360 + 'deg');
+      [eye.ring.style.left, eye.ring.style.top] = at(run.tips[1]).map(v => v + 'px');
+    }
   });
 }
 
@@ -354,22 +371,23 @@ function button(name) {
   showBar();
   const { world, cam } = run;
   if (name === 'exit') return run.session.end();
-  if (!cam && ['paint', 'youtube', 'clock', 'calc', 'notes', 'bring'].includes(name)) return say('Waiting for tracking. Move the phone slowly, then try again.', 3000);
-  if (['paint', 'youtube', 'clock', 'calc', 'notes'].includes(name)) return world.open(name, cam);
+  if (!cam && (name === 'bring' || PANELS[name])) return say('Waiting for tracking. Move the phone slowly, then try again.', 3000);
+  if (PANELS[name]) return world.open(name, cam);
   if (name === 'more') return $('xrbar').classList.toggle('all');
   if (name === 'bring') return world.bring(cam);
   if (name === 'paste') {
-    return navigator.clipboard.readText().then(t => { if (setVideo(t) && !world.items.get('youtube')?.open) world.open('youtube', run?.cam); say(state.message, 3000); })
+    return navigator.clipboard.readText().then(t => { if (setVideo(t)) { radio.stop(); youtube.showPlayer(); if (!world.items.get('youtube')?.open) world.open('youtube', run?.cam); } say(state.message, 3000); })
       .catch(() => say('Could not read the clipboard. Exit and paste the link on the start screen.', 5000));
   }
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   if (name === 'mode') prefs.mono = !prefs.mono;
+  if (name === 'bones') prefs.bones = !prefs.bones;
   if (name === 'depth') { prefs.depth = !prefs.depth; say(`3D depth ${prefs.depth ? 'on' : 'off'}`, 2000); }
   if (name.startsWith('size')) prefs.size = clamp(prefs.size + (name.endsWith('+') ? 0.04 : -0.04), 0.6, 1);
   if (name.startsWith('gap')) prefs.gap = clamp(prefs.gap + (name.endsWith('+') ? 8 : -8), -200, 200);
   savePrefs();
 }
-const WHEEL = { 'One / two eyes': 'mode', Smaller: 'size-', Bigger: 'size+', Closer: 'gap-', Apart: 'gap+', Exit: 'exit' };
+const WHEEL = { 'One / two eyes': 'mode', Smaller: 'size-', Bigger: 'size+', Closer: 'gap-', Apart: 'gap+', 'Hand lines': 'bones', Exit: 'exit' };
 
 export async function start({ link, onExit }) {
   loadPrefs();
@@ -393,9 +411,9 @@ export async function start({ link, onExit }) {
     $('xrviews').innerHTML = '';
     const eyes = [0, 1].map(() => {
       const half = Object.assign(document.createElement('div'), { className: 'half' });
-      half.innerHTML = '<div class="video"></div>' + TIPS.map((_, i) => `<i class="dot${i > 1 ? ' other' : ''}"></i>`).join('');
+      half.innerHTML = '<div class="video"></div><svg class="bones"><path/></svg><i class="ring"></i>' + TIPS.map((_, i) => `<i class="dot${i > 1 ? ' other' : ''}"></i>`).join('');
       $('xrviews').append(half);
-      return { half, holder: half.firstChild, dots: [...half.querySelectorAll('.dot')] };
+      return { half, holder: half.firstChild, bones: half.querySelector('path'), ring: half.querySelector('.ring'), dots: [...half.querySelectorAll('.dot')] };
     });
 
     const world = createWorld({ click, act: name => WHEEL[name] && button(WHEEL[name]), onBegin: () => say('') });
@@ -411,12 +429,13 @@ export async function start({ link, onExit }) {
     throw err;
   }
 
-  if (link) setVideo(link);
+  if (link && setVideo(link)) youtube.showPlayer();
   refSpaceReset(run.refSpace);
   root.onclick = showBar;
   $('xrbar').onclick = ev => ev.target.dataset.x && run && button(ev.target.dataset.x);
   session.addEventListener('end', () => {
     run = null;
+    radio.stop();
     $('xrviews').innerHTML = '';
     $('lost').classList.add('hide');
     root.classList.remove('on');
@@ -425,7 +444,7 @@ export async function start({ link, onExit }) {
   });
   screen.orientation?.lock?.('landscape').catch(() => {});
   showBar();
-  say('Look where you want a screen, then tap Paint or YouTube. Or bunch your five fingertips.', 9000);
+  say('Look where you want a screen, then tap an app. Or hold your five fingertips together.', 9000);
   const mine = run;
   loadTracker().then(t => { if (run === mine) run.tracker = t; })
     .catch(() => say('Hand tracking could not load. Check your internet. The buttons still work.', 8000));

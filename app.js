@@ -3,6 +3,8 @@ import * as menu from './menu.js';
 import * as paint from './windows.js';
 
 import * as xr from './xr.js';
+import { youtube } from './webapps.js';
+import * as photoStore from './store.js';
 import { loadTracker, delegate, TIPS, OneEuro } from './hands.js';
 
 const $ = id => document.getElementById(id);
@@ -132,6 +134,7 @@ let useAR = null;
 arReady.then(ok => useAR = ok);
 
 async function enterAR() {
+  youtube.setKey($('ytkey').value);
   $('home').classList.add('hide');
   gestures.unlockSound();
   try {
@@ -261,3 +264,21 @@ function onHand(hand, now, video, took) {
 }
 
 navigator.serviceWorker?.register('sw.js').catch(console.error);
+
+// ---------- start screen: YouTube key and photos ----------
+$('ytkey').value = youtube.key;
+$('ytkey').onchange = () => youtube.setKey($('ytkey').value);
+async function countPhotos(words) {
+  try { const n = (await photoStore.all()).length; $('photocount').textContent = words ?? (n ? `${n} photo${n > 1 ? 's' : ''} in Photos` : ''); }
+  catch { $('photocount').textContent = 'Photo storage is not available in this browser.'; }
+}
+$('photos').onchange = async () => {
+  const files = [...$('photos').files];
+  if (!files.length) return;
+  $('photocount').textContent = 'Adding…';
+  const n = await photoStore.add(files);
+  $('photos').value = '';
+  countPhotos(n < files.length ? `Added ${n} of ${files.length}. Some could not be read.` : undefined);
+};
+$('nophotos').onclick = async () => { if (confirm('Remove all photos from G-VISION? Your gallery is not touched.')) { await photoStore.clear(); countPhotos(); } };
+countPhotos();
