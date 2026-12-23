@@ -1,8 +1,5 @@
 // All five fingertips together opens a round menu. Point to hover, quick pinch to select.
-const MENUS = {
-  main: ['YouTube', 'Paint', 'Recenter', 'Settings', 'Exit'],
-  settings: ['One / two eyes', 'Smaller', 'Bigger', 'Closer', 'Apart', 'Back']
-};
+import { MENUS } from './layout.js';
 let page = null, centre = { x: .5, y: .5 }, since = 0, latched = false, progress = 0;
 let hover = null, pressed = null, pressedAt = 0, pinched = false, armed = false;
 let lastBunch = 0;

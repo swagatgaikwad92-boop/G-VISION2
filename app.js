@@ -2,25 +2,10 @@ import * as gestures from './gestures.js';
 import * as menu from './menu.js';
 import * as paint from './windows.js';
 
-const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+import * as xr from './xr.js';
+import { loadTracker, delegate, TIPS, OneEuro } from './hands.js';
+
 const $ = id => document.getElementById(id);
-
-// ---------- One Euro filter ----------
-class OneEuro {
-  constructor(minCutoff = 1.5, beta = 10, dCutoff = 1) { Object.assign(this, { minCutoff, beta, dCutoff }); this.reset(); }
-  reset() { this.x = null; this.dx = 0; this.t = 0; }
-  filter(v, t) {
-    if (this.x === null) { this.x = v; this.t = t; return v; }
-    const dt = Math.max((t - this.t) / 1000, 0.001);
-    const alpha = c => 1 / (1 + 1 / (2 * Math.PI * c * dt));
-    this.dx += alpha(this.dCutoff) * ((v - this.x) / dt - this.dx);
-    this.x += alpha(this.minCutoff + this.beta * Math.abs(this.dx)) * (v - this.x);
-    this.t = t;
-    return this.x;
-  }
-}
-
 // ---------- Views ----------
 let prefs = { mono: false, size: 0.92, gap: 0 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('gv-view'))); } catch {}
@@ -101,7 +86,8 @@ function exit() {
   $('views').innerHTML = '';
   $('bar').classList.add('hide');
   note('');
-  $('enter').classList.remove('hide');
+  $('badge').classList.add('hide');
+  $('home').classList.remove('hide');
   document.exitFullscreen?.().catch(() => {});
 }
 async function goFullscreen() {
@@ -121,15 +107,6 @@ addEventListener('error', e => note('Error: ' + e.message));
 addEventListener('unhandledrejection', e => note('Error: ' + (e.reason?.message || e.reason)));
 
 // ---------- Camera and tracking ----------
-let delegate = 'GPU';
-async function loadTracker() {
-  const { FilesetResolver, HandLandmarker } = await import(CDN + '/vision_bundle.mjs');
-  const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
-  const make = delegate => HandLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 1
-  });
-  return make('GPU').catch(() => { delegate = 'CPU'; return make('CPU'); });
-}
 let trackerPromise = loadTracker();
 trackerPromise.catch(() => {});
 
@@ -143,24 +120,57 @@ async function startCamera() {
 
 async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch {} }
 
+// ---------- Mode selection ----------
+const arReady = xr.supported();
+arReady.then(ok => {
+  $('enter').textContent = ok ? 'Enter spatial mode' : 'Start rotation-only mode';
+  $('mode').textContent = ok
+    ? 'ARCore tracking available. Screens stay where you place them in the room.'
+    : 'This browser has no AR tracking. Screens follow compass direction only and are NOT locked to the room.';
+});
+let useAR = null;
+arReady.then(ok => useAR = ok);
+
+async function enterAR() {
+  $('home').classList.add('hide');
+  gestures.unlockSound();
+  try {
+    await xr.start({
+      link: $('yt').value,
+      onExit: () => $('home').classList.remove('hide')
+    });
+  } catch (err) {
+    console.error(err);
+    $('home').classList.remove('hide');
+    $('mode').textContent = `AR could not start (${err.name}: ${err.message}). Update “Google Play Services for AR”, allow camera access, and retry. Or use rotation-only mode, which is NOT world-locked.`;
+    $('fallback').classList.remove('hide');
+  }
+}
+$('fallback').onclick = () => { useAR = false; $('enter').textContent = 'Start rotation-only mode'; $('enter').click(); };
+
 $('enter').onclick = async () => {
-  $('enter').classList.add('hide');
+  if (useAR === null) return; // still checking
+  if (useAR) return enterAR();
+  $('home').classList.add('hide');
+  $('badge').classList.remove('hide');
   gestures.unlockSound();
   await goFullscreen();
   try { await startCamera(); }
   catch (err) {
     console.error(err);
     note(err.name === 'NotAllowedError' ? 'Camera blocked. Allow it in Chrome site settings, then tap to retry.' : `Camera failed (${err.name}). Close other camera apps, then tap to retry.`);
-    $('enter').classList.remove('hide');
+    $('home').classList.remove('hide');
+    $('badge').classList.add('hide');
     return;
   }
   keepAwake();
   showBar();
   note('Loading hand tracking…');
+  if ($('yt').value) paint.setLink($('yt').value);
   try {
-    landmarker = await trackerPromise;
+    landmarker = await loadTracker();
     note(gestures.needsIntro() ? 'Pinch to begin.' : '');
-    setTimeout(() => gestures.sensing() || note('Rotation sensor unavailable. Allow Motion sensors in Chrome site settings. Spatial windows will stay hidden until tracking returns.', 9000), 3000);
+    setTimeout(() => gestures.sensing() || note('Motion sensor is off, so objects cannot stay in place. Allow Motion sensors in Chrome site settings.', 8000), 3000);
     if (!looping) { looping = true; requestAnimationFrame(track); }
   } catch (err) {
     console.error(err);
@@ -176,7 +186,6 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // thumb tip = landmark 4, index tip = landmark 8
-const TIPS = [4, 8, 12, 16, 20];
 const filters = TIPS.map(() => [new OneEuro(), new OneEuro()]);
 let looping = false, lastFrame = -1, lastSeen = 0, frames = 0, busy = 0, since = performance.now();
 
@@ -193,7 +202,7 @@ function track(now) {
   frames++;
   busy += performance.now() - started;
   if (now - since > 1000) {
-    $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ` fps · ${Math.round(busy / frames)} ms · ${delegate} · ${hand ? 'hand seen' : 'no hand'} · ${gestures.sensing() ? 'ROTATION LOCK' : 'SENSOR LOST'}`;
+    $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ` fps · ${Math.round(busy / frames)} ms · ${delegate} · ${hand ? 'hand seen' : 'no hand'} · sensor ${gestures.sensing() ? 'on' : 'OFF'}`;
     frames = busy = 0; since = now;
   }
   if (!hand) {

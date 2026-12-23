@@ -13,7 +13,6 @@ try {
 
 let pinched = false, armed = false, openFrames = 0, hover = false, grab = null, chosen = false;
 let vel = null, dir = null, axes = null, behind = false, last = 0, audio;
-let lastSensorAt = 0, sensorEvents = 0;
 
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const save = () => put('gv-orb2', JSON.stringify({ pos: { x: clamp(pos.x), y: clamp(pos.y) }, size }));
@@ -32,8 +31,7 @@ function click(freq) {
 
 // ---------- phone rotation (rotation only: walking is not tracked) ----------
 addEventListener('deviceorientation', ev => {
-  if (ev.alpha === null || ev.beta === null || ev.gamma === null) return;
-  lastSensorAt = performance.now(); sensorEvents++;
+  if (ev.alpha === null || ev.beta === null) return;
   const r = Math.PI / 180;
   const [cz, sz, cx, sx, cy, sy] = [ev.alpha, ev.beta, ev.gamma].flatMap(a => [Math.cos(a * r), Math.sin(a * r)]);
   const m = [
@@ -79,12 +77,9 @@ export function step(eyes, now, video) {
   render(eyes);
 }
 
-export const toDir = (p, e, v) => sensing() ? toWorld(e, v, p) : null;
-// A fresh orientation sample is required. Stale sensor data must never be presented as live tracking.
-export const sensing = () => !!axes && performance.now() - lastSensorAt < 1500;
-export const sensorInfo = () => ({ active: sensing(), events: sensorEvents, age: lastSensorAt ? Math.round(performance.now() - lastSensorAt) : null });
+export const toDir = (p, e, v) => axes ? toWorld(e, v, p) : null;
+export const sensing = () => !!axes;
 export function fromDir(d, e, v) {
-  if (!sensing()) return null;
   const z = dot(d, axes.fwd), f = focal(e, v);
   return z < 0.2 ? null : { x: 0.5 + f * dot(d, axes.right) / z / e.w, y: 0.5 - f * dot(d, axes.up) / z / e.h };
 }
@@ -95,7 +90,7 @@ export function render(eyes) {
     o.style.translate = `${pos.x * e.w}px ${pos.y * e.h}px`;
     o.style.width = 13 * size + '%';
     o.style.margin = `${-6.5 * size}% 0 0 ${-6.5 * size}%`;
-    o.classList.toggle('hidden', !begun || behind || !sensing());
+    o.classList.toggle('hidden', !begun || behind);
     o.classList.toggle('hover', hover && !pinched);
     o.classList.toggle('pinch', !!grab);
     o.classList.toggle('chosen', chosen);

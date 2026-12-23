@@ -1,6 +1,6 @@
 {
-  "name": "G-VISION Stage 6",
-  "short_name": "G-VISION S6",
+  "name": "G-VISION",
+  "short_name": "G-VISION",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
