@@ -82,6 +82,8 @@ export function loadTracker() {
   return promise;
 }
 
+export const trackerMode = () => !current ? 'tracker starting' : `${delegate === 'GPU' ? 'graphics chip' : 'processor'}${current.background ? '' : ', on page (slow)'}`;
+
 // after a crash: throw the dead tracker away and start the next kind. null = nothing left to try
 export function restartTracker() {
   if (mode >= MODES.length - 1) return null;

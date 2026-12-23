@@ -1,4 +1,13 @@
-# G-VISION Stage 8.1
+# G-VISION Stage 8.2
+
+## Speed (8.2)
+- Draws about half as many pixels by default ("Sharp / Fast" in More switches back).
+- Smaller hand-tracking image, paced to the phone. Dots glide between readings.
+- Hand outline is off by default and no longer glows ("Hand lines").
+- "Speed info" in More shows screen fps, hand readings per second and which tracker mode is running.
+- Phone AR normally tops out around 30 fps.
+
+## Stage 8.1
 
 ## Fixed in 8.1
 - A crash in hand tracking ("Aborted()") now restarts it: first on the processor, then on the page itself.

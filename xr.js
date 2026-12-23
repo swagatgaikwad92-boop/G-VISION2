@@ -5,7 +5,7 @@ import { PANELS } from './layout.js';
 import { createWorld } from './interact.js';
 import { drawPanel, drawWheel, drawOrb } from './panels.js';
 import { state, setVideo, youtubeApi } from './paint.js';
-import { loadTracker, restartTracker, makeHandReader, TIPS } from './hands.js';
+import { loadTracker, restartTracker, trackerMode, makeHandReader, TIPS } from './hands.js';
 import { click } from './gestures.js';
 import * as apps from './apps.js';
 import { APPS, VIDEO, youtube, radio } from './webapps.js';
@@ -18,7 +18,7 @@ const IPD = 0.063;
 const $ = id => document.getElementById(id);
 let run = null; // everything belonging to the current session
 
-const prefs = { mono: false, size: 0.92, gap: 0, depth: true, bones: true };
+const prefs = { mono: false, size: 0.92, gap: 0, depth: true, lines: false, sharp: false, speed: false };
 const loadPrefs = () => { try { Object.assign(prefs, JSON.parse(localStorage.getItem('gv-view'))); } catch {} };
 const savePrefs = () => { try { localStorage.setItem('gv-view', JSON.stringify(prefs)); } catch {} };
 
@@ -233,8 +233,8 @@ function syncAnchors(frame) {
 // ---------- hand tracking from the AR camera image ----------
 function capture(camTexture, camera, cam, now) {
   const { gl, quad, grab } = run;
-  if (!run.tracker || grab.fence || grab.busy || now - grab.last < 66) return;
-  const w = 384, h = Math.round(w * camera.height / camera.width);
+  if (!run.tracker || grab.fence || grab.busy || now - grab.last < Math.min(150, Math.max(45, run.detectMs * 1.25))) return;
+  const w = 288, h = Math.round(w * camera.height / camera.width);
   if (grab.w !== w || grab.h !== h) {
     Object.assign(grab, { w, h, pixels: new Uint8ClampedArray(w * h * 4) });
     gl.bindTexture(gl.TEXTURE_2D, grab.texture ||= gl.createTexture());
@@ -287,6 +287,8 @@ async function detect(mine, image, cam) {
   try {
     if (run.tracking !== 'ok' || !run.tracker) return;
     hand = await run.tracker.detect(image, now);
+    mine.detectMs += (performance.now() - now - mine.detectMs) * 0.2;
+    mine.hands++;
   } catch (err) { console.error(err); if (run === mine) recover(); return; }
   finally { mine.grab.busy = false; }
   if (run !== mine || run.tracking !== 'ok') return;
@@ -297,12 +299,16 @@ async function detect(mine, image, cam) {
   run.lastSeen = now;
   const sample = run.reader.read(hand, image.width, image.height, now);
   run.tips = sample.tips;
+  run.sample++;
   run.bones = sample.bones;
   run.world.hand(sample, cam);
 }
 
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 function drawDots() {
+  const look = `${run.sample}|${run.tracking}|${!!run.tips}|${run.eyeCount}|${prefs.lines}|${prefs.size}|${prefs.gap}|${run.world.dwell.toFixed(2)}|${innerWidth}`;
+  if (look === run.drawn) return;
+  run.drawn = look;
   run.eyes.forEach((eye, side) => {
     const map = S.eyeMap(innerWidth, { ...prefs, mono: run.eyeCount === 1 }, side), W = innerWidth / run.eyeCount;
     const at = p => [((2 * p.x - 1) * map.kx + map.ox + 1) / 2 * W, (1 - (1 - 2 * p.y) * map.ky) / 2 * innerHeight];
@@ -312,7 +318,7 @@ function drawDots() {
       d.classList.toggle('on', !!p);
       if (p) d.style.transform = `translate(${at(p)[0]}px, ${at(p)[1]}px)`;
     });
-    const joints = seen && prefs.bones && run.bones;
+    const joints = seen && prefs.lines && run.bones;
     eye.bones.setAttribute('d', joints ? BONES.map(line => 'M' + line.map(i => at(joints[i]).map(Math.round).join(' ')).join('L')).join('') +
       joints.map(j => `M${at(j).map(Math.round).join(' ')}h.1`).join('') : '');
     // the hold-to-click ring sits round the index fingertip
@@ -376,7 +382,18 @@ function onFrame(time, frame) {
   for (let side = 0; side < eyes; side++) drawEye(cam, camTexture, side, eyes, objects);
   syncVideos(tracking === 'ok' ? cam : null, objects);
   drawDots();
+  showSpeed(time);
   if (camTexture && tracking === 'ok') { collect(); capture(camTexture, view.camera, cam, time); }
+}
+
+// ---------- speed readout ----------
+function showSpeed(time) {
+  run.frames++;
+  const span = time - run.since;
+  if (span < 1000) return;
+  if (prefs.speed) say(`screen ${Math.round(run.frames * 1000 / span)} fps · hand ${Math.round(run.hands * 1000 / span)}/s · ${Math.round(run.detectMs)} ms · ${trackerMode()}`, 1500);
+  run.frames = run.hands = 0;
+  run.since = time;
 }
 
 // ---------- buttons ----------
@@ -394,7 +411,9 @@ function button(name) {
   }
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   if (name === 'mode') prefs.mono = !prefs.mono;
-  if (name === 'bones') prefs.bones = !prefs.bones;
+  if (name === 'bones') prefs.lines = !prefs.lines;
+  if (name === 'speed') prefs.speed = !prefs.speed;
+  if (name === 'sharp') { prefs.sharp = !prefs.sharp; say(`${prefs.sharp ? 'Sharper' : 'Faster'} picture: exit and enter again to apply.`, 5000); }
   if (name === 'depth') { prefs.depth = !prefs.depth; say(`3D depth ${prefs.depth ? 'on' : 'off'}`, 2000); }
   if (name.startsWith('size')) prefs.size = clamp(prefs.size + (name.endsWith('+') ? 0.04 : -0.04), 0.6, 1);
   if (name.startsWith('gap')) prefs.gap = clamp(prefs.gap + (name.endsWith('+') ? 8 : -8), -200, 200);
@@ -416,8 +435,8 @@ export async function start({ link, onExit }) {
     });
     const gl = document.createElement('canvas').getContext('webgl2', { xrCompatible: true, alpha: true, antialias: false });
     await gl.makeXRCompatible?.();
-    // draw at the screen's full resolution; the default is often lower and looks soft
-    const layer = new XRWebGLLayer(session, gl, { framebufferScaleFactor: XRWebGLLayer.getNativeFramebufferScaleFactor?.(session) || 1 });
+    // fewer pixels = more frames. "Sharper" goes back to the screen's full resolution
+    const layer = new XRWebGLLayer(session, gl, { framebufferScaleFactor: (XRWebGLLayer.getNativeFramebufferScaleFactor?.(session) || 1) * (prefs.sharp ? 1 : 0.7) });
     session.updateRenderState({ baseLayer: layer });
     const refSpace = await session.requestReferenceSpace('local');
 
@@ -434,7 +453,7 @@ export async function start({ link, onExit }) {
       session, gl, layer, refSpace, world, eyes, eyeCount: 0, quad: makeRenderer(gl),
       binding: window.XRWebGLBinding ? new XRWebGLBinding(session, gl) : null,
       surfaces: new Map(), anchors: new Map(), grab: { last: 0 }, reader: makeHandReader(),
-      tracking: 'starting', lastSeen: 0, time: 0, started: performance.now(), cam: null
+      tracking: 'starting', detectMs: 50, hands: 0, frames: 0, since: 0, sample: 0, lastSeen: 0, time: 0, started: performance.now(), cam: null
     };
   } catch (err) {
     root.classList.remove('on');
