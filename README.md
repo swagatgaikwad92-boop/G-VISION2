@@ -1,4 +1,10 @@
-# G-VISION Stage 8
+# G-VISION Stage 8.1
+
+## Fixed in 8.1
+- A crash in hand tracking ("Aborted()") now restarts it: first on the processor, then on the page itself.
+- Messages are small, in the bottom-left corner, and disappear by themselves.
+
+Upload all files again, close the site fully, and reopen it.
 
 ## New in Stage 8
 - Apps that run inside their own windows: YouTube (with search), Wiki, Maps, Weather, Radio, Photos.

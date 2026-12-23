@@ -6,7 +6,7 @@ onmessage = async ({ data }) => {
       const { FilesetResolver, HandLandmarker } = await import(data.cdn + '/vision_bundle.mjs');
       const files = await FilesetResolver.forVisionTasks(data.cdn + '/wasm');
       const make = delegate => HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: data.model, delegate }, runningMode: 'VIDEO', numHands: 1 });
-      let delegate = 'GPU';
+      let delegate = data.delegate || 'GPU';
       landmarker = await make(delegate).catch(() => make(delegate = 'CPU'));
       postMessage({ ready: delegate });
     } catch (err) { postMessage({ failed: String(err.message || err) }); }

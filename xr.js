@@ -5,7 +5,7 @@ import { PANELS } from './layout.js';
 import { createWorld } from './interact.js';
 import { drawPanel, drawWheel, drawOrb } from './panels.js';
 import { state, setVideo, youtubeApi } from './paint.js';
-import { loadTracker, makeHandReader, TIPS } from './hands.js';
+import { loadTracker, restartTracker, makeHandReader, TIPS } from './hands.js';
 import { click } from './gestures.js';
 import * as apps from './apps.js';
 import { APPS, VIDEO, youtube, radio } from './webapps.js';
@@ -22,11 +22,12 @@ const prefs = { mono: false, size: 0.92, gap: 0, depth: true, bones: true };
 const loadPrefs = () => { try { Object.assign(prefs, JSON.parse(localStorage.getItem('gv-view'))); } catch {} };
 const savePrefs = () => { try { localStorage.setItem('gv-view', JSON.stringify(prefs)); } catch {} };
 
-function say(text, ms) {
+// small note in the bottom corner that goes away by itself
+function say(text, ms = 4000) {
   clearTimeout(say.timer);
   $('say').textContent = text;
   $('say').classList.toggle('hide', !text);
-  if (ms) say.timer = setTimeout(() => say(''), ms);
+  if (text) say.timer = setTimeout(() => say(''), ms);
 }
 function showBar() {
   $('xrbar').classList.remove('hide');
@@ -267,14 +268,26 @@ function collect() {
   setTimeout(() => detect(mine, image, cam), 0); // after this frame has been submitted
 }
 
+// the tracking engine cannot continue after a crash, so replace it
+function recover() {
+  const mine = run;
+  run.tracker = null; run.tips = null;
+  run.reader.reset(); run.world.handLost();
+  const next = restartTracker();
+  if (!next) return say('Hand tracking stopped. Use the buttons, or close and reopen G-VISION.', 6000);
+  say('Restarting hand tracking…');
+  next.then(t => { if (run === mine) { run.tracker = t; say('Hand tracking is back.', 2000); } })
+    .catch(() => { if (run === mine) say('Hand tracking could not restart. Use the buttons.', 6000); });
+}
+
 async function detect(mine, image, cam) {
   if (run !== mine) return;
   const now = performance.now();
   let hand;
   try {
-    if (run.tracking !== 'ok') return;
+    if (run.tracking !== 'ok' || !run.tracker) return;
     hand = await run.tracker.detect(image, now);
-  } catch (err) { console.error(err); say(`Hand tracking error: ${String(err.message).slice(0, 120)}`); return; }
+  } catch (err) { console.error(err); if (run === mine) recover(); return; }
   finally { mine.grab.busy = false; }
   if (run !== mine || run.tracking !== 'ok') return;
   if (!hand) {
@@ -444,7 +457,7 @@ export async function start({ link, onExit }) {
   });
   screen.orientation?.lock?.('landscape').catch(() => {});
   showBar();
-  say('Look where you want a screen, then tap an app. Or hold your five fingertips together.', 9000);
+  say('Look where you want a screen, then tap an app. Or hold your five fingertips together.', 4000);
   const mine = run;
   loadTracker().then(t => { if (run === mine) run.tracker = t; })
     .catch(() => say('Hand tracking could not load. Check your internet. The buttons still work.', 8000));

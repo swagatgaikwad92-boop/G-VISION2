@@ -20,51 +20,75 @@ export const TIPS = [4, 8, 12, 16, 20]; // thumb tip = 4, index tip = 8
 export let delegate = 'GPU';
 let promise = null;
 
+// Three ways to run the tracker, fastest first. If one crashes we move to the next.
+const MODES = [['worker', 'GPU'], ['worker', 'CPU'], ['page', 'CPU']];
+let mode = 0, current = null;
+
 // detection in a background worker: the picture keeps moving while the hand is analysed
-function inWorker() {
+function inWorker(wanted) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./tracker-worker.js', import.meta.url));
     let waiting = null;
+    const settle = (error, hand) => {
+      if (!waiting) return;
+      clearTimeout(waiting.timer);
+      error ? waiting.reject(new Error(error)) : waiting.resolve(hand);
+      waiting = null;
+    };
     const fail = why => { clearTimeout(timer); worker.terminate(); reject(new Error(why)); };
     const timer = setTimeout(() => fail('worker timed out'), 25000);
     worker.onerror = e => fail(e.message);
     worker.onmessage = ({ data }) => {
       if (data.failed) return fail(data.failed);
-      if (data.ready) {
-        clearTimeout(timer);
-        delegate = data.ready;
-        worker.onerror = e => waiting?.reject(new Error(e.message));
-        return resolve({
-          background: true,
-          async detect(source, time) {
-            const width = Math.min(384, source.videoWidth || source.width);
-            const bitmap = await createImageBitmap(source, { resizeWidth: width, resizeHeight: Math.round(width * (source.videoHeight || source.height) / (source.videoWidth || source.width)) });
-            return new Promise((resolve, reject) => { waiting = { resolve, reject }; worker.postMessage({ bitmap, time }, [bitmap]); });
-          }
-        });
-      }
-      data.error ? waiting?.reject(new Error(data.error)) : waiting?.resolve(data.hand);
-      waiting = null;
+      if (!data.ready) return settle(data.error, data.hand);
+      clearTimeout(timer);
+      delegate = data.ready;
+      worker.onerror = e => settle(e.message || 'worker stopped');
+      resolve({
+        background: true,
+        close: () => { settle('closed'); worker.terminate(); },
+        async detect(source, time) {
+          const width = Math.min(384, source.videoWidth || source.width);
+          const bitmap = await createImageBitmap(source, { resizeWidth: width, resizeHeight: Math.round(width * (source.videoHeight || source.height) / (source.videoWidth || source.width)) });
+          return new Promise((resolve, reject) => {
+            waiting = { resolve, reject, timer: setTimeout(() => settle('no answer from the tracker'), 8000) };
+            worker.postMessage({ bitmap, time }, [bitmap]);
+          });
+        }
+      });
     };
-    worker.postMessage({ init: true, cdn: CDN, model: MODEL });
+    worker.postMessage({ init: true, cdn: CDN, model: MODEL, delegate: wanted });
   });
 }
 
-// used only if the browser cannot run the tracker in a worker
-async function onPage() {
+// used if the browser cannot run the tracker in a worker
+async function onPage(wanted) {
   const { FilesetResolver, HandLandmarker } = await import(CDN + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
   const make = d => HandLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 1
   });
-  const landmarker = await make('GPU').catch(() => { delegate = 'CPU'; return make('CPU'); });
-  return { background: false, detect: async (source, time) => landmarker.detectForVideo(source, time).landmarks?.[0] };
+  delegate = wanted;
+  const landmarker = await make(wanted).catch(() => { delegate = 'CPU'; return make('CPU'); });
+  return { background: false, close: () => { try { landmarker.close(); } catch {} }, detect: async (source, time) => landmarker.detectForVideo(source, time).landmarks?.[0] };
 }
 
 export function loadTracker() {
-  promise ||= inWorker().catch(err => { console.warn('Tracker worker unavailable:', err.message); return onPage(); });
+  const [where, wanted] = MODES[mode];
+  promise ||= (where === 'worker'
+    ? inWorker(wanted).catch(err => { console.warn('Tracker worker unavailable:', err.message); return onPage(wanted); })
+    : onPage(wanted)).then(t => current = t);
   promise.catch(() => { promise = null; });
   return promise;
+}
+
+// after a crash: throw the dead tracker away and start the next kind. null = nothing left to try
+export function restartTracker() {
+  if (mode >= MODES.length - 1) return null;
+  current?.close();
+  current = promise = null;
+  mode++;
+  return loadTracker();
 }
 
 // Turns 21 raw landmarks into the few values the interaction code needs.
